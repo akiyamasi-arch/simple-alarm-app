@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>シンプルアラーム</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    .container {
+      background: #16213e;
+      border-radius: 20px;
+      padding: 40px;
+      width: 360px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      letter-spacing: 0.1em;
+      color: #a0c4ff;
+      margin-bottom: 28px;
+    }
+
+    #clock {
+      font-size: 3.2rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #ffffff;
+      margin-bottom: 32px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .section-label {
+      font-size: 0.75rem;
+      color: #888;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      margin-bottom: 10px;
+    }
+
+    input[type="time"] {
+      width: 100%;
+      padding: 14px;
+      font-size: 1.6rem;
+      text-align: center;
+      background: #0f3460;
+      border: 2px solid #a0c4ff44;
+      border-radius: 12px;
+      color: #fff;
+      outline: none;
+      margin-bottom: 20px;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+
+    input[type="time"]:focus {
+      border-color: #a0c4ff;
+    }
+
+    button {
+      width: 100%;
+      padding: 14px;
+      font-size: 1rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    #setBtn {
+      background: #a0c4ff;
+      color: #1a1a2e;
+      margin-bottom: 12px;
+    }
+
+    #setBtn:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    #stopBtn {
+      background: #ff6b6b;
+      color: #fff;
+      display: none;
+    }
+
+    #status {
+      margin-top: 20px;
+      font-size: 0.9rem;
+      color: #a0c4ff;
+      min-height: 1.4em;
+    }
+
+    #status.ringing {
+      color: #ff6b6b;
+      font-weight: 700;
+      animation: pulse 0.6s infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { opacity: 1; }
+      to   { opacity: 0.4; }
+    }
+
+    .alarm-list {
+      margin-top: 24px;
+      text-align: left;
+    }
+
+    .alarm-list-label {
+      font-size: 0.75rem;
+      color: #888;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      margin-bottom: 8px;
+    }
+
+    .alarm-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #0f3460;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 8px;
+      font-size: 0.95rem;
+    }
+
+    .alarm-item .time {
+      font-weight: 700;
+      font-size: 1.1rem;
+      color: #a0c4ff;
+    }
+
+    .alarm-item .del {
+      background: none;
+      border: none;
+      color: #ff6b6b;
+      font-size: 1.1rem;
+      cursor: pointer;
+      padding: 0 4px;
+      width: auto;
+    }
+
+    .empty-msg {
+      font-size: 0.85rem;
+      color: #555;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>シンプルアラーム</h1>
+
+    <div id="clock">--:--:--</div>
+
+    <div class="section-label">アラーム時刻を設定</div>
+    <input type="time" id="alarmTime">
+
+    <button id="setBtn">アラームをセット</button>
+    <button id="stopBtn">アラームを止める</button>
+
+    <div id="status">アラームが設定されていません</div>
+
+    <div class="alarm-list">
+      <div class="alarm-list-label">セット済みアラーム</div>
+      <div id="alarmList"></div>
+    </div>
+  </div>
+
+  <audio id="alarmSound" loop>
+    <source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAA..." type="audio/wav">
+  </audio>
+
+  <script>
+    const clockEl   = document.getElementById('clock');
+    const alarmIn   = document.getElementById('alarmTime');
+    const setBtn    = document.getElementById('setBtn');
+    const stopBtn   = document.getElementById('stopBtn');
+    const statusEl  = document.getElementById('status');
+    const alarmList = document.getElementById('alarmList');
+
+    let alarms = [];
+    let ringing = false;
+    let audioCtx = null;
+    let alarmNodes = [];
+
+    function getNow() {
+      return new Date();
+    }
+
+    function pad(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    function updateClock() {
+      const now = getNow();
+      clockEl.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+      const hhmm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      const ss   = now.getSeconds();
+
+      if (!ringing) {
+        alarms.forEach((a, i) => {
+          if (a.time === hhmm && ss === 0) {
+            triggerAlarm(i);
+          }
+        });
+      }
+    }
+
+    function renderAlarms() {
+      if (alarms.length === 0) {
+        alarmList.innerHTML = '<div class="empty-msg">なし</div>';
+        return;
+      }
+      alarmList.innerHTML = alarms.map((a, i) => `
+        <div class="alarm-item">
+          <span class="time">${a.time}</span>
+          <button class="del" onclick="deleteAlarm(${i})" title="削除">✕</button>
+        </div>
+      `).join('');
+    }
+
+    function deleteAlarm(i) {
+      alarms.splice(i, 1);
+      renderAlarms();
+      updateStatus();
+    }
+
+    function updateStatus() {
+      if (ringing) return;
+      if (alarms.length === 0) {
+        statusEl.textContent = 'アラームが設定されていません';
+        statusEl.className = '';
+      } else {
+        const times = alarms.map(a => a.time).join('、');
+        statusEl.textContent = `セット済み: ${times}`;
+        statusEl.className = '';
+      }
+    }
+
+    setBtn.addEventListener('click', () => {
+      const val = alarmIn.value;
+      if (!val) {
+        statusEl.textContent = '時刻を選んでください';
+        return;
+      }
+      if (alarms.find(a => a.time === val)) {
+        statusEl.textContent = 'すでにセット済みです';
+        return;
+      }
+      alarms.push({ time: val });
+      alarms.sort((a, b) => a.time.localeCompare(b.time));
+      renderAlarms();
+      updateStatus();
+    });
+
+    stopBtn.addEventListener('click', stopAlarm);
+
+    function triggerAlarm(idx) {
+      ringing = true;
+      stopBtn.style.display = 'block';
+      setBtn.disabled = true;
+      statusEl.textContent = `アラーム！ ${alarms[idx].time}`;
+      statusEl.className = 'ringing';
+      playBeep();
+    }
+
+    function stopAlarm() {
+      ringing = false;
+      stopBeep();
+      stopBtn.style.display = 'none';
+      setBtn.disabled = false;
+      updateStatus();
+    }
+
+    function playBeep() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      (function loop() {
+        if (!ringing) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+        osc.frequency.setValueAtTime(1100, audioCtx.currentTime + 0.1);
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.2);
+        gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+        osc.start(audioCtx.currentTime);
+        osc.stop(audioCtx.currentTime + 0.4);
+        alarmNodes.push(osc);
+        setTimeout(() => {
+          if (ringing) loop();
+        }, 700);
+      })();
+    }
+
+    function stopBeep() {
+      alarmNodes.forEach(n => { try { n.stop(); } catch (_) {} });
+      alarmNodes = [];
+    }
+
+    renderAlarms();
+    updateClock();
+    setInterval(updateClock, 1000);
+  </script>
+</body>
+</html>
